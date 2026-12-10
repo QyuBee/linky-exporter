@@ -35,5 +35,6 @@ jobs:
           docker buildx build \
             --platform linux/amd64,linux/arm/v7 \
             -t $IMAGE_NAME:multiarch  \
+            -t $IMAGE_NAME:sha-${GITHUB_SHA::7}  \
             --push \
             .

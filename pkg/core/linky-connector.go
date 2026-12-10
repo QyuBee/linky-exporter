@@ -104,10 +104,14 @@ func (connector LinkyConnector) readSerial() ([][]string, error) {
 			break
 		}
 
-		// Collect data line by line
+		// Collect data line by line, dropping groups damaged on the wire
 		if started {
 			log.Debug(line)
-			values = append(values, strings.FieldsFunc(line, func(r rune) bool { return r == 0x09 || r == ' ' }))
+			if fields, ok := parseGroup(line); ok {
+				values = append(values, fields)
+			} else {
+				log.Debugf("Invalid TIC group ignored : %q", line)
+			}
 		}
 
 		// Start reading data when block started
@@ -118,6 +122,37 @@ func (connector LinkyConnector) readSerial() ([][]string, error) {
 	log.Debug("Read serial data ended !")
 
 	return values, nil
+}
+
+// Check a TIC group checksum. Historical mode sums the bytes up to the separator before the
+// checksum excluded, standard mode includes it; both are tried so the mode does not matter.
+func validChecksum(group string) bool {
+	if len(group) < 3 {
+		return false
+	}
+	want := group[len(group)-1]
+	sum := func(part string) byte {
+		total := 0
+		for i := 0; i < len(part); i++ {
+			total += int(part[i])
+		}
+		return byte(total&0x3F) + 0x20
+	}
+	return sum(group[:len(group)-2]) == want || sum(group[:len(group)-1]) == want
+}
+
+// Split a TIC group into label and values, without its checksum. A group with a bad checksum
+// or fewer than a label and a value is rejected: a noisy line must not stop the exporter.
+func parseGroup(line string) ([]string, bool) {
+	group := strings.Trim(line, "\r\n\x02\x03")
+	if !validChecksum(group) {
+		return nil, false
+	}
+	fields := strings.FieldsFunc(group[:len(group)-1], func(r rune) bool { return r == 0x09 || r == ' ' })
+	if len(fields) < 2 {
+		return nil, false
+	}
+	return fields, true
 }
 
 // Return last serial Historical TIC
@@ -131,6 +166,9 @@ func (connector LinkyConnector) GetLastHistoricalTicValue() (*HistoricalTicValue
 
 	values := HistoricalTicValue{}
 	for _, line := range lines {
+		if len(line) < 2 {
+			continue
+		}
 		values.ParseParam(line[0], line[1:])
 	}
 
@@ -148,6 +186,9 @@ func (connector LinkyConnector) GetLastStandardTicValue() (*StandardTicValue, er
 
 	values := StandardTicValue{}
 	for _, line := range lines {
+		if len(line) < 2 {
+			continue
+		}
 		values.ParseParam(line[0], line[1:])
 	}
 
