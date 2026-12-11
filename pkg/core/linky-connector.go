@@ -144,6 +144,12 @@ func parseFrame(lines []string) ([][]string, error) {
 	if len(values) == 0 {
 		return nil, errors.New("frame rejected : no TIC group")
 	}
+	// A stray 0x02 byte on the wire starts the frame in its middle: every group read is valid, but the
+	// meter id and the indexes that come first are missing. A frame starts with ADCO (historical) or
+	// ADSC (standard), otherwise it is rejected.
+	if values[0][0] != "ADCO" && values[0][0] != "ADSC" {
+		return nil, fmt.Errorf("frame rejected : starts with %s instead of the meter id", values[0][0])
+	}
 	return values, nil
 }
 
