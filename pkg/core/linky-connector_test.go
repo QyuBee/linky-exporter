@@ -31,3 +31,21 @@ func TestParseGroup(t *testing.T) {
 		})
 	}
 }
+
+func TestParseFrame(t *testing.T) {
+	good := []string{"ADCO 031864097577 P", "BASE 012345678 /", "PAPP 00450 *"}
+	values, err := parseFrame(append([]string{""}, good...))
+	if err != nil || len(values) != 3 || values[0][1] != "031864097577" {
+		t.Fatalf("parseFrame(good) = %v, %v ; want 3 groups, nil", values, err)
+	}
+
+	// One damaged group (here the meter id) rejects the frame: no series without linky_id, no index at 0.
+	damaged := []string{"ADCO 03186409757 P", "BASE 012345678 /", "PAPP 00450 *"}
+	if values, err := parseFrame(damaged); err == nil {
+		t.Fatalf("parseFrame(damaged) = %v, nil ; want an error", values)
+	}
+
+	if values, err := parseFrame([]string{"\r", ""}); err == nil {
+		t.Fatalf("parseFrame(empty) = %v, nil ; want an error", values)
+	}
+}
