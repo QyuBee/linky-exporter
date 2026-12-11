@@ -2,6 +2,7 @@ package core
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -87,7 +88,7 @@ func (connector LinkyConnector) readSerial() ([][]string, error) {
 
 	reader := bufio.NewReader(stream)
 	started := false
-	var values [][]string
+	var lines []string
 
 	log.Debug("Read serial data...")
 	for {
@@ -104,14 +105,10 @@ func (connector LinkyConnector) readSerial() ([][]string, error) {
 			break
 		}
 
-		// Collect data line by line, dropping groups damaged on the wire
+		// Collect data line by line
 		if started {
 			log.Debug(line)
-			if fields, ok := parseGroup(line); ok {
-				values = append(values, fields)
-			} else {
-				log.Debugf("Invalid TIC group ignored : %q", line)
-			}
+			lines = append(lines, line)
 		}
 
 		// Start reading data when block started
@@ -121,6 +118,32 @@ func (connector LinkyConnector) readSerial() ([][]string, error) {
 	}
 	log.Debug("Read serial data ended !")
 
+	return parseFrame(lines)
+}
+
+// Parse every group of a frame. One group damaged on the wire rejects the whole frame: published
+// without it, the frame would expose a series without linky_id and indexes at 0, which draws false
+// points and spikes on the dashboards. A rejected frame publishes nothing for this scrape.
+func parseFrame(lines []string) ([][]string, error) {
+	var values [][]string
+	damaged := 0
+	for _, line := range lines {
+		if strings.Trim(line, "\r\n\x02\x03") == "" {
+			continue
+		}
+		if fields, ok := parseGroup(line); ok {
+			values = append(values, fields)
+		} else {
+			damaged++
+			log.Debugf("Invalid TIC group : %q", line)
+		}
+	}
+	if damaged > 0 {
+		return nil, fmt.Errorf("frame rejected : %d damaged TIC group(s)", damaged)
+	}
+	if len(values) == 0 {
+		return nil, errors.New("frame rejected : no TIC group")
+	}
 	return values, nil
 }
 
