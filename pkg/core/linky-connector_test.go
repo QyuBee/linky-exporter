@@ -45,6 +45,11 @@ func TestParseFrame(t *testing.T) {
 		t.Fatalf("parseFrame(damaged) = %v, nil ; want an error", values)
 	}
 
+	// Frame started in its middle (stray STX): valid groups, but no meter id first.
+	if values, err := parseFrame([]string{"BASE 012345678 /", "PAPP 00450 *"}); err == nil {
+		t.Fatalf("parseFrame(no meter id) = %v, nil ; want an error", values)
+	}
+
 	if values, err := parseFrame([]string{"\r", ""}); err == nil {
 		t.Fatalf("parseFrame(empty) = %v, nil ; want an error", values)
 	}
